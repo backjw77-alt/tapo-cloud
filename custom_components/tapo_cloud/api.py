@@ -1757,6 +1757,33 @@ class TPLinkCloudBridge:
             lambda: self.tapo.async_request_relay(device_id, device_type, track_id),
         )
 
+    async def async_move_camera(
+        self, device: dict[str, Any], x: int, y: int
+    ) -> None:
+        """Turn a camera by relative motor steps.
+
+        Not retried on a timeout: the camera may already have moved.
+        """
+
+        async def _move() -> dict[str, Any] | None:
+            return await self.tapo.async_nbu_passthrough(
+                await self._async_nbu_url(device),
+                device["deviceId"],
+                {
+                    "method": "motorMove",
+                    "params": {
+                        "motor": {"move": {"x_coord": str(x), "y_coord": str(y)}}
+                    },
+                },
+            )
+
+        answer = await self._async_call(self.tapo, _move)
+        code = (answer or {}).get("error_code", 0)
+        if code != 0:
+            raise TPLinkCloudError(
+                f"the camera refused to move ({code})", error_code=code
+            )
+
     def diagnostics(self) -> dict[str, Any]:
         """Which request shapes each cloud accepted (no identifiers)."""
         return {
