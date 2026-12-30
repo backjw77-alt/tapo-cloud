@@ -1,0 +1,77 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "TP-Link account",
+        "description": "Sign in with the account you use in the Tapo and/or Kasa app. Devices are controlled through TP-Link's cloud, so they keep working even when new firmware (TPAP) breaks local control.",
+        "data": {
+          "username": "Email",
+          "password": "Password"
+        }
+      },
+      "mfa": {
+        "title": "Verification code required",
+        "description": "TP-Link emailed a verification code to {username} for the {cloud} cloud. If more than one arrived, use the newest. Enter it below.",
+        "data": {
+          "code": "Verification code"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid email or password",
+      "invalid_mfa_code": "Invalid verification code",
+      "account_locked": "TP-Link has temporarily locked this account after too many failed sign-ins. Try again in {minutes} minutes; the Tapo app stays signed in meanwhile.",
+      "account_locked_later": "TP-Link has temporarily locked this account after too many failed sign-ins. Wait a while before trying again; the Tapo app stays signed in meanwhile.",
+      "cannot_connect": "Could not reach the TP-Link cloud"
+    },
+    "abort": {
+      "already_configured": "This TP-Link account is already configured",
+      "reauth_successful": "Re-authentication was successful"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cloud polling",
+        "data": {
+          "scan_interval": "Polling interval (seconds)",
+          "local_probe": "Probe local network for protocol status"
+        },
+        "data_description": {
+          "scan_interval": "How often to poll the TP-Link cloud for device state. Lower values give faster updates but more cloud traffic.",
+          "local_probe": "Broadcasts TP-Link discovery packets each poll to detect whether devices are TPAP-locked or still locally controllable. Results appear as attributes on each device's Cloud connection sensor."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "cloud_connection": {
+        "name": "Cloud connection"
+      }
+    },
+    "sensor": {
+      "current_power": {
+        "name": "Current power"
+      },
+      "voltage": {
+        "name": "Voltage"
+      },
+      "current": {
+        "name": "Current"
+      },
+      "total_energy": {
+        "name": "Total energy"
+      },
+      "today_energy": {
+        "name": "Today's energy"
+      },
+      "month_energy": {
+        "name": "This month's energy"
+      },
+      "signal_strength": {
+        "name": "Signal strength"
+      }
+    }
+  }
+}
