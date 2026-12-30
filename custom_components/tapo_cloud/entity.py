@@ -41,15 +41,14 @@ class TapoCloudEntity(CoordinatorEntity[TapoCloudCoordinator]):
         device = self.device
         if device is None:
             return None
-        info = DeviceInfo(
+        mac = _format_mac(device.info.get("deviceMac"))
+        extra = {"connections": {(CONNECTION_NETWORK_MAC, mac)}} if mac else {}
+        return DeviceInfo(
             identifiers={(DOMAIN, self._device_id)},
             manufacturer="TP-Link",
             model=device.model,
             name=device.alias,
             sw_version=device.info.get("fwVer"),
             hw_version=device.info.get("deviceHwVer"),
+            **extra,
         )
-        mac = _format_mac(device.info.get("deviceMac"))
-        if mac:
-            info["connections"] = {(CONNECTION_NETWORK_MAC, mac)}
-        return info

@@ -1,16 +1,24 @@
 """Switch platform: plugs, wall switches, and power-strip outlets."""
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from .const import DOMAIN, SWITCH_DEVICE_TYPES, WALL_SWITCH_MODEL_PREFIXES
-from .coordinator import CloudDevice, TapoCloudCoordinator
+from .coordinator import TapoCloudCoordinator
 from .entity import TapoCloudEntity
+
+
+# The Tapo cloud can answer with the state from before a command for a few
+# seconds. Until then, show what was asked for, and read it again afterwards.
+SETTLE_SECONDS = 10
 
 
 def _relay_request(state: int, child_id: str | None = None) -> dict[str, Any]:
@@ -68,6 +76,8 @@ class TapoCloudSwitch(TapoCloudEntity, SwitchEntity):
     def __init__(self, coordinator: TapoCloudCoordinator, device_id: str) -> None:
         super().__init__(coordinator, device_id)
         self._attr_unique_id = device_id
+        self._pending: tuple[int, float] | None = None
+        self._cancel_reread: Callable[[], None] | None = None
         device = self.device
         model = device.model.upper() if device else ""
         self._attr_device_class = (
@@ -90,7 +100,18 @@ class TapoCloudSwitch(TapoCloudEntity, SwitchEntity):
         relay_state = device.sysinfo.get("relay_state")
         if relay_state is None:
             return None
+        if self._pending is not None:
+            wanted, until = self._pending
+            if time.monotonic() < until:
+                return wanted == 1
+            self._pending = None
         return relay_state == 1
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._cancel_reread is not None:
+            self._cancel_reread()
+            self._cancel_reread = None
+        await super().async_will_remove_from_hass()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._async_set_state(1)
@@ -102,11 +123,18 @@ class TapoCloudSwitch(TapoCloudEntity, SwitchEntity):
         await self.coordinator.async_send_command(
             self._device_id, _relay_request(state)
         )
-        device = self.device
-        if device and device.sysinfo is not None:
-            device.sysinfo["relay_state"] = state
+        self._pending = (state, time.monotonic() + SETTLE_SECONDS)
         self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+
+        async def _reread(_now: Any) -> None:
+            self._cancel_reread = None
+            await self.coordinator.async_request_refresh()
+
+        if self._cancel_reread is not None:
+            self._cancel_reread()
+        self._cancel_reread = async_call_later(
+            self.hass, SETTLE_SECONDS + 1, _reread
+        )
 
 
 class TapoCloudChildSwitch(TapoCloudEntity, SwitchEntity):
