@@ -1757,6 +1757,50 @@ class TPLinkCloudBridge:
             lambda: self.tapo.async_request_relay(device_id, device_type, track_id),
         )
 
+    async def _async_camera_request(
+        self, device: dict[str, Any], request: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Send one request to a camera and return its answer."""
+
+        async def _send() -> dict[str, Any] | None:
+            return await self.tapo.async_nbu_passthrough(
+                await self._async_nbu_url(device), device["deviceId"], request
+            )
+
+        answer = await self._async_call(self.tapo, _send) or {}
+        code = answer.get("error_code", 0)
+        if code != 0:
+            raise TPLinkCloudError(
+                f"the camera refused {request['method']} ({code})", error_code=code
+            )
+        return answer
+
+    async def async_get_privacy(self, device: dict[str, Any]) -> bool | None:
+        """Whether privacy mode is on; None when the camera does not say."""
+        answer = await self._async_camera_request(
+            device,
+            {
+                "method": "getLensMaskConfig",
+                "params": {"lens_mask": {"name": ["lens_mask_info"]}},
+            },
+        )
+        value: Any = answer.get("result")
+        for key in ("lens_mask", "lens_mask_info", "enabled"):
+            value = value.get(key) if isinstance(value, dict) else None
+        return {"on": True, "off": False}.get(value) if value else None
+
+    async def async_set_privacy(self, device: dict[str, Any], on: bool) -> None:
+        """Turn privacy mode on or off."""
+        await self._async_camera_request(
+            device,
+            {
+                "method": "setLensMaskConfig",
+                "params": {
+                    "lens_mask": {"lens_mask_info": {"enabled": "on" if on else "off"}}
+                },
+            },
+        )
+
     async def async_move_camera(
         self, device: dict[str, Any], x: int, y: int
     ) -> None:
@@ -1764,25 +1808,13 @@ class TPLinkCloudBridge:
 
         Not retried on a timeout: the camera may already have moved.
         """
-
-        async def _move() -> dict[str, Any] | None:
-            return await self.tapo.async_nbu_passthrough(
-                await self._async_nbu_url(device),
-                device["deviceId"],
-                {
-                    "method": "motorMove",
-                    "params": {
-                        "motor": {"move": {"x_coord": str(x), "y_coord": str(y)}}
-                    },
-                },
-            )
-
-        answer = await self._async_call(self.tapo, _move)
-        code = (answer or {}).get("error_code", 0)
-        if code != 0:
-            raise TPLinkCloudError(
-                f"the camera refused to move ({code})", error_code=code
-            )
+        await self._async_camera_request(
+            device,
+            {
+                "method": "motorMove",
+                "params": {"motor": {"move": {"x_coord": str(x), "y_coord": str(y)}}},
+            },
+        )
 
     def diagnostics(self) -> dict[str, Any]:
         """Which request shapes each cloud accepted (no identifiers)."""

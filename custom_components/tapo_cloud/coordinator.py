@@ -82,6 +82,8 @@ class CloudDevice:
     protocol: str | None = None
     # True when the device answered a request this refresh.
     reachable: bool = False
+    # Cameras: privacy mode, or None when it could not be read.
+    privacy: bool | None = None
 
     @property
     def device_id(self) -> str:
@@ -232,6 +234,16 @@ class TapoCloudCoordinator(DataUpdateCoordinator[dict[str, CloudDevice]]):
                 await self._async_fetch_emeter(device)
 
         await asyncio.gather(*(fetch_state(device) for device in devices.values()))
+
+        async def fetch_privacy(device: CloudDevice) -> None:
+            try:
+                device.privacy = await self.bridge.async_get_privacy(device.info)
+            except TPLinkCloudError as err:
+                _LOGGER.debug("Privacy mode of %s not read: %s", device.alias, err)
+
+        await asyncio.gather(
+            *(fetch_privacy(device) for device in devices.values() if device.is_camera)
+        )
 
         if probe_task:
             try:

@@ -8,9 +8,11 @@ from typing import Any
 from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
+from .api import TPLinkCloudError
 from .const import DOMAIN, SWITCH_DEVICE_TYPES, WALL_SWITCH_MODEL_PREFIXES
 from .coordinator import TapoCloudCoordinator
 from .entity import TapoCloudEntity
@@ -40,6 +42,11 @@ async def async_setup_entry(
     def _sync_entities() -> None:
         new_entities: list[SwitchEntity] = []
         for device_id, device in (coordinator.data or {}).items():
+            # Only cameras that report privacy mode get the switch.
+            privacy_key = f"{device_id}_privacy"
+            if device.privacy is not None and privacy_key not in known:
+                known.add(privacy_key)
+                new_entities.append(TapoCloudPrivacySwitch(coordinator, device_id))
             if device.device_type not in SWITCH_DEVICE_TYPES:
                 continue
             # Power strips expose one switch per outlet, not a parent switch.
@@ -189,3 +196,42 @@ class TapoCloudChildSwitch(TapoCloudEntity, SwitchEntity):
             child["state"] = state
         self.async_write_ha_state()
         await self.coordinator.async_request_refresh()
+
+
+class TapoCloudPrivacySwitch(TapoCloudEntity, SwitchEntity):
+    """A camera's privacy mode: on means the camera sees nothing."""
+
+    _attr_name = "Privacy mode"
+    _attr_icon = "mdi:eye-off"
+
+    def __init__(self, coordinator: TapoCloudCoordinator, device_id: str) -> None:
+        super().__init__(coordinator, device_id)
+        self._attr_unique_id = f"{device_id}_privacy"
+
+    @property
+    def available(self) -> bool:
+        # Like the live view: the device list can wrongly say offline.
+        return self.coordinator.last_update_success and self.device is not None
+
+    @property
+    def is_on(self) -> bool | None:
+        device = self.device
+        return device.privacy if device else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set(False)
+
+    async def _async_set(self, on: bool) -> None:
+        device = self.device
+        if device is None:
+            raise HomeAssistantError("The camera is not on the account")
+        try:
+            await self.coordinator.bridge.async_set_privacy(device.info, on)
+        except TPLinkCloudError as err:
+            raise HomeAssistantError(f"Privacy mode did not change: {err}") from err
+        # The next regular update reads it back from the camera itself.
+        device.privacy = on
+        self.async_write_ha_state()
