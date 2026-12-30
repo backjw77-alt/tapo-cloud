@@ -18,6 +18,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .audio import SoundConverter
 from .const import CONF_TERM_ID, DOMAIN
 from .coordinator import TapoCloudCoordinator
 from .entity import TapoCloudEntity
@@ -349,8 +350,16 @@ class TapoCloudCamera(TapoCloudEntity, Camera):
     async def _async_relay(self) -> None:
         """Send relay media to the viewers until the session ends."""
         try:
+            sound: SoundConverter | None = SoundConverter()
             async for payload in self._async_media_parts():
-                self._broadcast(payload)
+                if sound is not None:
+                    try:
+                        payload = sound.feed(payload)
+                    except Exception:  # noqa: BLE001 - never lose the picture
+                        _LOGGER.exception("Camera sound conversion stopped")
+                        sound = None
+                if payload:
+                    self._broadcast(payload)
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 - a stream failure is not fatal
